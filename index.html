@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Stats">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+<title>Touchline Stats</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* Layout: two-step touchline tool — pick a player from an initials grid, then a full-screen stat pad; sticky match bar, fixed tab bar */
+:root{
+  --bg:#edf1ee; --surface:#ffffff; --raise:#f6f8f7; --ink:#0f1d17; --muted:#55655d; --line:#d2dad5;
+  --accent:#173f7d; --accent-ink:#ffffff; --accent-soft:#e2e9f5;
+  --eff:#15784a; --eff-soft:#e1f2e8; --ineff:#bd3428; --ineff-soft:#fae5e2;
+  --scrim:rgba(8,16,12,.45);
+  --f-display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0d1311; --surface:#151d19; --raise:#1b2520; --ink:#e7eee9; --muted:#97a69e; --line:#2b3831;
+  --accent:#8fb0ff; --accent-ink:#0b1530; --accent-soft:#1d2a45;
+  --eff:#45c486; --eff-soft:#163126; --ineff:#ff7a6b; --ineff-soft:#3a1d1a;
+  --scrim:rgba(0,0,0,.6); color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#0d1311; --surface:#151d19; --raise:#1b2520; --ink:#e7eee9; --muted:#97a69e; --line:#2b3831;
+  --accent:#8fb0ff; --accent-ink:#0b1530; --accent-soft:#1d2a45;
+  --eff:#45c486; --eff-soft:#163126; --ineff:#ff7a6b; --ineff-soft:#3a1d1a;
+  --scrim:rgba(0,0,0,.6); color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--surface)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.gutter{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* Match bar */
+.matchbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--surface);border-bottom:1px solid var(--line);padding-block:8px}
+.matchbar-in{display:flex;align-items:center;gap:8px}
+.match-title{flex:1;min-width:0;text-align:left;background:none;border:0;padding:6px 0;font-family:var(--f-display);font-weight:700;font-size:20px;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.match-title small{display:block;font-family:var(--f-body);font-weight:500;font-size:12px;color:var(--muted);letter-spacing:0}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;flex:none}
+.seg button{border:0;background:var(--surface);padding:8px 10px;font-family:var(--f-display);font-weight:600;font-size:15px;min-width:42px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.clock{flex:none;border:1px solid var(--line);background:var(--raise);border-radius:8px;padding:7px 10px;font-family:var(--f-display);font-weight:700;font-size:18px;font-variant-numeric:tabular-nums;min-width:74px}
+.clock.running{border-color:var(--eff);color:var(--eff)}
+.clock.ready{background:var(--eff);border-color:var(--eff);color:var(--surface)}
+.clock.paused{color:var(--muted)}
+
+main{padding-block:12px calc(84px + env(safe-area-inset-bottom,0px))}
+.view[hidden]{display:none!important}
+.eyebrow{font-family:var(--f-display);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.label-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 6px}
+.label-row:first-child{margin-top:0}
+
+/* Player grid */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px}
+.pbtn{position:relative;height:72px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 4px;min-width:0}
+.pbtn .ini{display:block;width:100%;font-family:var(--f-display);font-weight:700;font-size:24px;line-height:1.05;text-align:center;overflow-wrap:normal;word-break:keep-all;overflow:hidden;max-height:2.2em}
+.pbtn .fn{font-size:11px;color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;margin-top:3px}
+.pbtn .sh{position:absolute;top:3px;right:5px;font-family:var(--f-display);font-weight:600;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pbtn.team .ini{letter-spacing:.06em}
+.pgrid.bench .pbtn{opacity:.5;height:54px}
+.pgrid.bench .pbtn .ini{font-size:20px}
+.subsmode .pbtn{border-style:dashed;border-color:var(--accent)}
+.subs-note{background:var(--accent-soft);color:var(--accent);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;margin-bottom:8px}
+.empty-state{border:1px dashed var(--line);border-radius:var(--r);padding:20px 16px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+
+/* Stat screen */
+.back{width:100%;height:52px;border:2px solid var(--line);background:var(--surface);border-radius:var(--r);font-family:var(--f-display);font-weight:700;font-size:19px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;gap:8px}
+.who{display:flex;align-items:center;gap:12px;margin:14px 0 12px;min-width:0}
+.who{border-left:6px solid var(--accent);padding-left:12px}
+.who .wn{font-family:var(--f-display);font-weight:700;font-size:36px;line-height:1.05;text-wrap:balance;min-width:0;overflow-wrap:anywhere}
+.who .wm{font-size:13px;color:var(--muted)}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
+.stat .sname{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:7px 10px 5px;font-family:var(--f-display);font-weight:600;font-size:18px;min-width:0}
+.stat .sname span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.stat .cnt{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;font-family:var(--f-body);font-weight:500;flex:none}
+.split{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}
+.split button,.plus{height:62px;border:0;font-family:var(--f-display);font-weight:700;font-size:26px;display:flex;align-items:center;justify-content:center}
+.split .e{background:var(--eff-soft);color:var(--eff)}
+.split .i{background:var(--ineff-soft);color:var(--ineff);border-left:1px solid var(--line)}
+.plus{width:100%;background:var(--accent-soft);color:var(--accent);border-top:1px solid var(--line)}
+.split button:active,.plus:active{filter:brightness(.9)}
+
+/* Recent list */
+.recent{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.recent li{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--line);min-width:0}
+.recent li:first-child{border-top:0}
+.recent .what{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent .when{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.recent .empty{color:var(--muted)}
+.tag{display:inline-block;font-weight:600;font-size:12px;padding:1px 6px;border-radius:5px;margin-left:4px}
+.tag.E{background:var(--eff-soft);color:var(--eff)}
+.tag.I{background:var(--ineff-soft);color:var(--ineff)}
+.x{border:0;background:none;color:var(--muted);font-size:20px;padding:2px 8px;line-height:1}
+.linkbtn{border:0;background:none;color:var(--accent);font-weight:600;padding:4px 0}
+
+/* Generic controls */
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--ineff);border-color:var(--ineff)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px}
+h2{font-family:var(--f-display);font-weight:700;font-size:26px;margin:0;text-wrap:balance}
+h3{font-family:var(--f-display);font-weight:700;font-size:21px;margin:0 0 6px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+.card{border:1px solid var(--line);background:var(--surface);border-radius:var(--r)}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+.field > label,.field > .lbl{font-size:13px;font-weight:600;color:var(--muted)}
+input[type=text],input[type=date],select,textarea{border:1px solid var(--line);background:var(--raise);border-radius:8px;padding:9px 10px;width:100%;min-width:0;font-size:16px}
+textarea{resize:vertical}
+textarea.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.check{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raise);min-width:0}
+.check span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.prow{display:grid;grid-template-columns:22px minmax(0,1fr) 64px;gap:8px;align-items:center;padding:6px 8px;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.prow input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.prow .pn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prow input[type=text]{padding:6px;text-align:center}
+.inline{display:flex;gap:8px}
+.inline input{flex:1}
+
+/* Summary */
+.filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:max-content;min-width:100%}
+th,td{padding:7px 9px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-family:var(--f-display);font-weight:600;font-size:14px;letter-spacing:.03em;color:var(--muted);background:var(--raise)}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--surface);text-align:left;z-index:1;border-right:1px solid var(--line)}
+th:first-child{background:var(--raise)}
+td:first-child small{color:var(--muted);margin-left:4px}
+tr.total td{font-weight:700;background:var(--raise)}
+tr.total td:first-child{background:var(--raise)}
+td .pct{display:block;font-size:11px;color:var(--muted)}
+td.hi{background:var(--eff-soft)} td.lo{background:var(--ineff-soft)}
+td.zero{color:var(--line)}
+
+/* Lists in Matches / Setup */
+.list{display:flex;flex-direction:column;gap:8px}
+.mrow{padding:12px;display:flex;flex-direction:column;gap:8px}
+.mrow .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.mrow .t{font-family:var(--f-display);font-weight:700;font-size:19px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);flex:none}
+.srow{display:grid;grid-template-columns:22px minmax(0,1fr) 84px 44px 34px;gap:6px;align-items:center;padding:6px 8px;border-top:1px solid var(--line)}
+.srow.head{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-block:8px 4px;border-top:0}
+.srow .idx{font-family:var(--f-display);font-weight:600;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.srow.stat-row{grid-template-columns:minmax(0,1fr) auto auto}
+.srow.off{opacity:.55}
+.srow input[type=text]{padding:7px 6px}
+.srow .c{text-align:center;font-family:var(--f-display);font-weight:700}
+.dup{border-color:var(--ineff)!important}
+.mini{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:6px 8px;font-size:13px;font-weight:600;white-space:nowrap}
+.mini[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.icon-btn{border:1px solid var(--line);background:var(--surface);border-radius:7px;height:34px;width:34px;font-size:16px;color:var(--muted)}
+.stat-meta{display:flex;gap:6px;grid-column:1/-1;flex-wrap:wrap}
+.section{margin-top:24px}
+.section:first-child{margin-top:0}
+.warn{background:var(--ineff-soft);color:var(--ineff);border-radius:8px;padding:8px 10px;font-size:13px;margin-bottom:10px}
+
+/* Tabs */
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--surface);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);padding:0 env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.tabs button{border:0;background:none;height:58px;font-family:var(--f-display);font-weight:600;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+.tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
+.tabs button[aria-current="page"]{color:var(--accent)}
+
+/* Sheet + undo banner */
+.overlay{position:fixed;inset:0;z-index:50;background:var(--scrim);display:flex;align-items:flex-end;justify-content:center}
+.panel{background:var(--surface);width:100%;max-width:640px;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding-block:18px calc(18px + env(safe-area-inset-bottom,0px))}
+.panel .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.toast{position:fixed;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));bottom:calc(68px + env(safe-area-inset-bottom,0px));z-index:60;background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;min-height:56px;box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:600px;margin:0 auto}
+.toast span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--f-display);font-weight:600;font-size:19px}
+.toast button{flex:none;border:0;border-radius:9px;background:var(--bg);color:var(--ink);font-family:var(--f-display);font-weight:700;font-size:18px;padding:10px 18px;letter-spacing:.03em}
+@media (prefers-reduced-motion:no-preference){.panel{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
+@media (min-width:560px){.sgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+
+<div class="matchbar"><div class="matchbar-in gutter">
+  <button id="matchTitle" class="match-title" aria-label="Match details"></button>
+  <div class="seg" role="group" aria-label="Half">
+    <button id="h1" data-half="1">1st</button><button id="h2" data-half="2">2nd</button>
+  </div>
+  <button id="clockBtn" class="clock" aria-label="Start or pause the clock">00:00</button>
+</div></div>
+
+<main class="gutter">
+  <section id="v-record" class="view">
+    <div id="storeWarn"></div>
+    <div id="pickScreen">
+      <div class="label-row"><span class="eyebrow">Tap a player</span></div>
+      <div id="playerGrid" class="pgrid"></div>
+      <div class="label-row"><span class="eyebrow">Last entries</span><button id="undoBtn" class="linkbtn">Undo last</button></div>
+      <ol id="recent" class="recent"></ol>
+    </div>
+    <div id="statScreen" hidden>
+      <button id="backBtn" class="back">← Wrong player</button>
+      <div class="who" id="who"></div>
+      <div id="statGrid" class="sgrid"></div>
+    </div>
+  </section>
+
+  <section id="v-summary" class="view" hidden>
+    <h2>Summary</h2>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Filter by half">
+        <button id="fAll" data-f="0">Match</button><button id="f1" data-f="1">1st</button><button id="f2" data-f="2">2nd</button>
+      </div>
+      <button id="expSummary" class="mini">Export summary</button>
+      <button id="expEvents" class="mini">Export every tap</button>
+    </div>
+    <div class="tablewrap" id="sumTable"></div>
+    <p class="small muted">Effective / attempts, with success rate. Green is 75% or more, red under 50% (3+ attempts).</p>
+  </section>
+
+  <section id="v-matches" class="view" hidden>
+    <div class="label-row" style="margin-top:0"><h2>Matches</h2><button id="newMatch" class="btn primary">New match</button></div>
+    <div id="matchList" class="list"></div>
+  </section>
+
+  <section id="v-settings" class="view" hidden>
+    <div class="section">
+      <div class="label-row"><div><h2>Squad</h2><div class="muted small" id="squadCount"></div></div>
+        <div class="btnrow"><button id="addMany" class="btn">Add several</button><button id="addPlayer" class="btn">Add one</button></div></div>
+      <p class="small muted" style="margin:0 0 8px">The short name is what shows on the recording grid, in alphabetical order. It fills in with his first name, plus a surname letter if two boys share one. Type a nickname over it if that's quicker to spot. The shirt number is his usual one and can be changed for each match.</p>
+      <div id="squadList" class="card"></div>
+    </div>
+    <div class="section">
+      <div class="label-row"><h2>Stats</h2><button id="addStat" class="btn">Add stat</button></div>
+      <p class="small muted" style="margin:0 0 8px"><b>Core</b> stats are ticked on every new match. <b>Extra</b> stats are ones you switch on for a particular week. <b>✓ / ✗</b> stats record effective or not; <b>Count</b> stats just add one.</p>
+      <div id="statList" class="card"></div>
+    </div>
+    <div class="section">
+      <h2>Recording</h2>
+      <label class="check" style="margin-top:8px"><input type="checkbox" id="stickyPref"><span>Stay on the same player after each entry</span></label>
+    </div>
+    <div class="section">
+      <h2>Your data</h2>
+      <p class="small muted">Everything is stored on this phone only. Back up after each match so a lost or reset phone doesn't lose the season.</p>
+      <div class="btnrow">
+        <button id="backupBtn" class="btn">Back up everything</button>
+        <label class="btn" for="restoreFile">Restore from backup</label>
+        <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+        <button id="wipeBtn" class="btn danger">Clear all data</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button data-view="record" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Record</button>
+  <button data-view="summary"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Summary</button>
+  <button data-view="matches"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Matches</button>
+  <button data-view="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Setup</button>
+</nav>
+
+<div id="sheet" class="overlay" hidden><div class="panel gutter" id="panel" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="toast" hidden role="status"><span id="toastMsg"></span><button id="toastAct" hidden>UNDO</button></div>
+
+<script>
+(() => {
+'use strict';
+const KEY = 'touchlineStats.v1';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+const TEAM = 'team';
+const initialsOf = name => String(name || '').trim().split(/\s+/).filter(Boolean).map(w => w[0]).join('').toUpperCase().slice(0, 3);
+const firstName = name => String(name || '').trim().split(/\s+/)[0] || '';
+// Each name is shrunk until it fits its tile: one word stays on one line, two words may take two lines.
+function fitNames() {
+  $$('#playerGrid .ini').forEach(el => {
+    const twoWords = /\s/.test(el.textContent.trim());
+    let size = 30; el.style.fontSize = size + 'px';
+    const tooBig = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || (!twoWords && el.offsetHeight > size * 1.3);
+    while (size > 11 && tooBig()) { size--; el.style.fontSize = size + 'px'; }
+  });
+}
+window.addEventListener('resize', () => { if (view === 'record' && !sel) fitNames(); });
+try { document.fonts && document.fonts.ready.then(() => { if (view === 'record' && !sel) fitNames(); }); } catch (e) {}
+function refreshShortNames(d) {
+  d = d || S;
+  const firsts = {}; d.players.filter(p => p.active).forEach(p => { const f = firstName(p.name).toLowerCase(); if (f) firsts[f] = (firsts[f] || 0) + 1; });
+  d.players.filter(p => p.initAuto).forEach(p => {
+    const parts = String(p.name || '').trim().split(/\s+/).filter(Boolean), f = parts[0] || '';
+    p.init = f && firsts[f.toLowerCase()] > 1 && parts.length > 1 ? f + ' ' + parts[parts.length - 1][0].toUpperCase() : (f || p.shirt || '?');
+  });
+}
+const alpha = (a, b) => (a.init || '~').localeCompare(b.init || '~', 'en', { sensitivity: 'base' }) || (a.name || '').localeCompare(b.name || '');
+
+function defaults() {
+  const st = (name, type, core) => ({ id: uid(), name, type, core, active: true });
+  return {
+    v: 3, players: [],
+    stats: [
+      st('Tackle','outcome',true), st('Carry','outcome',true), st('Pass','outcome',true),
+      st('Ruck','outcome',true), st('Kick','outcome',true), st('Try','count',true),
+      st('Turnover won','count',true), st('Penalty conceded','count',true), st('Handling error','count',true),
+      st('Line-out throw','outcome',false), st('Kick chase','outcome',false), st('Restart catch','outcome',false)
+    ],
+    matches: [], currentId: null, prefs: { sticky: false }
+  };
+}
+function valid(d) { return d && Array.isArray(d.players) && Array.isArray(d.stats) && Array.isArray(d.matches); }
+function migrate(d) {
+  d.prefs = d.prefs || { sticky: false };
+  d.players.forEach(p => {
+    if (p.shirt === undefined) p.shirt = p.num !== undefined ? String(p.num) : '';
+    delete p.num;
+    if (!p.init || (d.v || 1) < 3 && p.init === initialsOf(p.name)) p.initAuto = true;
+    if (p.initAuto === undefined) p.initAuto = false;
+  });
+  d.matches.forEach(m => {
+    m.shirts = m.shirts || {}; m.bench = m.bench || [];
+    m.playerIds.forEach(id => { if (m.shirts[id] === undefined) { const p = d.players.find(x => x.id === id); m.shirts[id] = p ? p.shirt : ''; } });
+    m.events.forEach(e => {
+      if (e.shirt === undefined) e.shirt = e.pNum ?? '';
+      if (!e.pInit) e.pInit = e.pid === TEAM ? 'TEAM' : (initialsOf(e.pName) || e.shirt);
+    });
+  });
+  d.v = 3; refreshShortNames(d); return d;
+}
+
+let storageOK = true;
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) { const d = JSON.parse(raw); if (valid(d)) return migrate(d); } }
+  catch (e) { storageOK = false; }
+  return defaults();
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); storageOK = true; } catch (e) { storageOK = false; }
+  renderWarn();
+}
+
+let S = load();
+let view = 'record', sel = null, subsMode = false, sumFilter = 0, toastTimer = null;
+
+/* ---------- matches ---------- */
+const cur = () => S.matches.find(m => m.id === S.currentId);
+function createMatch({ date, opp, statIds, playerIds, shirts }) {
+  const m = { id: uid(), date, opp, statIds, playerIds, shirts, bench: [], events: [], half: 1,
+    clocks: { 1: { el: 0, at: null }, 2: { el: 0, at: null } }, created: Date.now() };
+  S.matches.push(m); S.currentId = m.id; save(); return m;
+}
+function ensureMatch() {
+  if (cur()) return;
+  if (S.matches.length) { S.currentId = S.matches[S.matches.length - 1].id; return; }
+  const ps = S.players.filter(p => p.active);
+  createMatch({ date: today(), opp: '', statIds: S.stats.filter(s => s.active && s.core).map(s => s.id),
+    playerIds: ps.map(p => p.id), shirts: Object.fromEntries(ps.map(p => [p.id, p.shirt])) });
+}
+const fmtDate = d => { try { return new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) { return d; } };
+const matchName = m => 'vs ' + (m.opp ? m.opp : 'Opposition TBC');
+const mmss = s => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+function clockSec(m) { const c = m.clocks[m.half]; return Math.max(0, Math.floor((c.el + (c.at ? Date.now() - c.at : 0)) / 1000)); }
+function parseClock(v) { const mt = String(v).trim().match(/^(\d{1,3})(?::(\d{1,2}))?$/); if (!mt) return null; return (+mt[1]) * 60 + (+(mt[2] || 0)); }
+
+const playerById = id => S.players.find(p => p.id === id);
+const statById = id => S.stats.find(s => s.id === id);
+const shirtIn = (m, id) => (m.shirts && m.shirts[id] !== undefined) ? m.shirts[id] : (playerById(id) || {}).shirt || '';
+function matchStats(m) {
+  const order = S.stats.map(s => s.id);
+  return m.statIds.map(statById).filter(Boolean).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
+function matchPlayers(m) {
+  const ids = new Set(m.playerIds);
+  m.events.forEach(e => { if (e.pid !== TEAM) ids.add(e.pid); });
+  return [...ids].map(id => playerById(id) || ghost(m, id)).filter(Boolean).sort(alpha);
+}
+function ghost(m, id) { const e = m.events.find(x => x.pid === id); return e ? { id, name: e.pName, init: e.pInit, shirt: e.shirt, active: false } : null; }
+function evWho(e) { return e.pid === TEAM ? 'Team' : (e.pInit || firstName(e.pName)); }
+
+/* ---------- logging ---------- */
+function logStat(statId, o) {
+  const m = cur(); if (!sel) return;
+  const st = statById(statId);
+  const p = sel === TEAM ? null : playerById(sel);
+  const ev = { id: uid(), ts: Date.now(), half: m.half, clock: clockSec(m), pid: sel,
+    pName: p ? p.name : 'Team', pInit: p ? p.init : 'TEAM', shirt: p ? shirtIn(m, sel) : '', sid: statId, sName: st.name, o: o || '' };
+  m.events.push(ev); save();
+  toast((p ? p.init : 'Team') + ' · ' + st.name + (o === 'E' ? ' ✓' : o === 'I' ? ' ✗' : ' +1'), () => removeEvent(ev.id, true));
+  if (!S.prefs.sticky) sel = null;
+  renderRecord(); window.scrollTo(0, 0);
+}
+function removeEvent(id, silent) {
+  const m = cur(); const i = m.events.findIndex(e => e.id === id); if (i < 0) return;
+  const [ev] = m.events.splice(i, 1); save(); renderRecord(); if (view === 'summary') renderSummary();
+  if (!silent) toast('Removed ' + evWho(ev) + ' · ' + ev.sName, () => { m.events.splice(i, 0, ev); save(); renderRecord(); });
+  else toast('Undone');
+}
+
+/* ---------- render: match bar ---------- */
+function renderBar() {
+  const m = cur();
+  $('#matchTitle').innerHTML = esc(matchName(m)) + '<small>' + esc(fmtDate(m.date)) + ' · ' + m.events.length + ' entries</small>';
+  $('#h1').setAttribute('aria-pressed', m.half === 1); $('#h2').setAttribute('aria-pressed', m.half === 2);
+  renderClock();
+}
+function renderClock() {
+  const m = cur(); const c = m.clocks[m.half]; const b = $('#clockBtn');
+  const fresh = !c.at && !c.el;
+  b.textContent = fresh ? '▶ Start' : (c.at ? '' : '❚❚ ') + mmss(clockSec(m));
+  b.classList.toggle('running', !!c.at); b.classList.toggle('ready', fresh); b.classList.toggle('paused', !c.at && !fresh);
+  b.setAttribute('aria-label', fresh ? 'Start the ' + (m.half === 1 ? '1st' : '2nd') + '-half clock' : c.at ? 'Pause the clock' : 'Restart the clock');
+}
+
+/* ---------- render: record ---------- */
+function renderWarn() {
+  const w = $('#storeWarn'); if (!w) return;
+  w.innerHTML = storageOK ? '' : '<div class="warn">This browser isn\'t saving data. Export before you close it, or open the app from your home screen.</div>';
+}
+function tile(m, p) {
+  const sh = shirtIn(m, p.id);
+  return `<button class="pbtn" data-pid="${p.id}"><span class="ini">${esc(p.init)}</span>${sh ? `<span class="fn">#${esc(sh)}</span>` : ''}</button>`;
+}
+function renderRecord() {
+  const m = cur(); renderBar();
+  const onStat = !!sel;
+  $('#pickScreen').hidden = onStat; $('#statScreen').hidden = !onStat;
+  if (onStat) return renderStatScreen(m);
+
+  const inMatch = m.playerIds.map(playerById).filter(Boolean).sort(alpha);
+
+  if (!S.players.length) {
+    $('#playerGrid').innerHTML = `<div class="empty-state" style="grid-column:1/-1"><b>No squad yet</b><span class="muted small">Add the boys' names once and they'll appear here as initials.</span><button class="btn primary" id="goSquad">Add squad</button></div>`;
+    $('#goSquad').onclick = () => { go('settings'); addManySheet(); };
+  } else if (!inMatch.length) {
+    $('#playerGrid').innerHTML = `<div class="empty-state" style="grid-column:1/-1"><b>No players picked for this match</b><button class="btn primary" id="goPick">Pick players</button></div>`;
+    $('#goPick').onclick = () => matchSheet(m);
+  } else {
+    $('#playerGrid').innerHTML = inMatch.map(p => tile(m, p)).join('') + `<button class="pbtn team" data-pid="${TEAM}"><span class="ini">TEAM</span></button>`;
+  }
+
+  const last = m.events.slice(-6).reverse();
+  $('#recent').innerHTML = last.length ? last.map(e =>
+    `<li><span class="what">${esc(evWho(e))} · ${esc(e.sName)}${e.o ? `<span class="tag ${e.o}">${e.o === 'E' ? '✓' : '✗'}</span>` : ''}</span>
+      <span class="when">${e.half === 1 ? '1st' : '2nd'} ${mmss(e.clock)}</span><button class="x" data-del="${e.id}" aria-label="Remove entry">×</button></li>`
+  ).join('') : '<li class="empty">Tap a player, then ✓ or ✗ on a stat.</li>';
+  $('#undoBtn').hidden = !m.events.length;
+  fitNames();
+}
+function renderStatScreen(m) {
+  const p = sel === TEAM ? null : playerById(sel);
+  const sh = p ? shirtIn(m, sel) : '';
+  const extra = p ? [p.name && p.name !== p.init ? p.name : '', sh ? 'Shirt ' + sh : ''].filter(Boolean) : ['Not one player'];
+  $('#who').innerHTML = `<div style="min-width:0"><div class="wn">${esc(p ? p.init : 'Team')}</div>
+    <div class="wm">${esc(extra.concat((m.half === 1 ? '1st' : '2nd') + ' half').join(' · '))}</div></div>`;
+  const evs = m.events.filter(e => e.pid === sel);
+  $('#statGrid').innerHTML = matchStats(m).map(s => {
+    const mine = evs.filter(e => e.sid === s.id);
+    if (s.type === 'count') return `<div class="stat"><div class="sname"><span>${esc(s.name)}</span><span class="cnt">${mine.length}</span></div>
+        <button class="plus" data-sid="${s.id}" data-o="">+1</button></div>`;
+    const e = mine.filter(x => x.o === 'E').length;
+    return `<div class="stat"><div class="sname"><span>${esc(s.name)}</span><span class="cnt">${e}/${mine.length}</span></div>
+      <div class="split"><button class="e" data-sid="${s.id}" data-o="E" aria-label="${esc(s.name)} effective">✓</button><button class="i" data-sid="${s.id}" data-o="I" aria-label="${esc(s.name)} ineffective">✗</button></div></div>`;
+  }).join('') || '<p class="muted">No stats switched on for this match. Tap the match name to choose some.</p>';
+}
+
+/* ---------- render: summary ---------- */
+function tally(m, half) {
+  const t = {};
+  for (const e of m.events) {
+    if (half && e.half !== half) continue;
+    const k = e.pid + '|' + e.sid; const c = t[k] || (t[k] = { E: 0, I: 0, n: 0 });
+    c.n++; if (e.o === 'E') c.E++; else if (e.o === 'I') c.I++;
+  }
+  return t;
+}
+function summaryRows(m, half) {
+  const t = tally(m, half), stats = matchStats(m).concat(
+    [...new Set(m.events.map(e => e.sid))].filter(id => !m.statIds.includes(id)).map(id => statById(id) || { id, name: (m.events.find(e => e.sid === id) || {}).sName, type: 'outcome' }));
+  const rows = matchPlayers(m).map(p => ({ id: p.id, name: p.name || p.init, init: p.init, shirt: shirtIn(m, p.id) }));
+  if (m.events.some(e => e.pid === TEAM)) rows.push({ id: TEAM, name: 'Team', init: '', shirt: '' });
+  return { t, stats, rows };
+}
+function renderSummary() {
+  const m = cur(); const { t, stats, rows } = summaryRows(m, sumFilter);
+  ['fAll','f1','f2'].forEach((id, i) => $('#' + id).setAttribute('aria-pressed', sumFilter === i));
+  const cell = (c, s) => {
+    if (!c || !c.n) return '<td class="zero">–</td>';
+    if (s.type === 'count') return `<td>${c.n}</td>`;
+    const pct = Math.round(100 * c.E / c.n);
+    const cls = c.n >= 3 ? (pct >= 75 ? 'hi' : pct < 50 ? 'lo' : '') : '';
+    return `<td class="${cls}">${c.E}/${c.n}<span class="pct">${pct}%</span></td>`;
+  };
+  let html = '<table><thead><tr><th>Player</th>' + stats.map(s => `<th>${esc(s.name)}</th>`).join('') + '</tr></thead><tbody>';
+  for (const r of rows) html += `<tr><td>${esc(r.name)}${r.shirt ? `<small>${esc(r.shirt)}</small>` : ''}</td>` + stats.map(s => cell(t[r.id + '|' + s.id], s)).join('') + '</tr>';
+  html += '<tr class="total"><td>Team total</td>' + stats.map(s => {
+    const agg = { E: 0, n: 0 }; rows.forEach(r => { const c = t[r.id + '|' + s.id]; if (c) { agg.E += c.E; agg.n += c.n; } });
+    return cell(agg, s);
+  }).join('') + '</tr></tbody></table>';
+  $('#sumTable').innerHTML = stats.length && rows.length ? html : '<p class="muted" style="padding:12px">Nothing recorded for this match yet.</p>';
+}
+
+/* ---------- CSV ---------- */
+const csvCell = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+const csv = rows => rows.map(r => r.map(csvCell).join(',')).join('\n');
+const slug = s => (s || 'tbc').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+function eventsCSV(m) {
+  const rows = [['date','opposition','half','match_clock','time_of_day','player','short_name','shirt_no','stat','outcome']];
+  for (const e of m.events) {
+    const p = e.pid === TEAM ? null : playerById(e.pid);
+    rows.push([m.date, m.opp, e.half, mmss(e.clock), new Date(e.ts).toLocaleTimeString('en-GB'),
+      p ? p.name : e.pName, p ? p.init : e.pInit, e.shirt, e.sName, e.o === 'E' ? 'Effective' : e.o === 'I' ? 'Ineffective' : '']);
+  }
+  return csv(rows);
+}
+function summaryCSV(m, half) {
+  const { t, stats, rows } = summaryRows(m, half);
+  const head = ['player','short_name','shirt_no'];
+  stats.forEach(s => s.type === 'count' ? head.push(s.name) : head.push(s.name + ' effective', s.name + ' attempts', s.name + ' %'));
+  const out = [head];
+  rows.forEach(r => {
+    const row = [r.name, r.init, r.shirt];
+    stats.forEach(s => { const c = t[r.id + '|' + s.id] || { E: 0, n: 0 };
+      s.type === 'count' ? row.push(c.n) : row.push(c.E, c.n, c.n ? Math.round(100 * c.E / c.n) : ''); });
+    out.push(row);
+  });
+  return csv(out);
+}
+
+/* ---------- sheets ---------- */
+function openSheet(html) { $('#panel').innerHTML = html; $('#sheet').hidden = false; $('#panel').scrollTop = 0; }
+function closeSheet() { $('#sheet').hidden = true; $('#panel').innerHTML = ''; }
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+
+function confirmSheet(msg, okLabel, fn) {
+  openSheet(`<h3>${esc(msg)}</h3><p class="muted small">This can't be undone.</p>
+    <div class="actions"><button class="btn" id="cNo">Cancel</button><button class="btn danger" id="cYes">${esc(okLabel)}</button></div>`);
+  $('#cNo').onclick = closeSheet; $('#cYes').onclick = () => { closeSheet(); fn(); };
+}
+
+function exportSheet(title, filename, mime, text) {
+  const canShare = !!navigator.share;
+  openSheet(`<h3>${esc(title)}</h3><p class="muted small" style="margin-top:0">${esc(filename)}</p>
+    <div class="btnrow">${canShare ? '<button id="xShare" class="btn primary">Share or save…</button>' : ''}
+      <button id="xDl" class="btn">Download</button><button id="xCopy" class="btn">Copy</button></div>
+    <textarea id="xText" class="mono" readonly rows="8" style="margin-top:12px">${esc(text)}</textarea>
+    <div class="actions"><button class="btn" id="xClose">Done</button></div>`);
+  $('#xClose').onclick = closeSheet;
+  if (canShare) $('#xShare').onclick = async () => {
+    try {
+      const f = new File([text], filename, { type: mime });
+      if (navigator.canShare && !navigator.canShare({ files: [f] })) throw new Error('nofiles');
+      await navigator.share({ files: [f], title: filename });
+    } catch (e) { if (e && e.name === 'AbortError') return; toast('Sharing isn’t available here. Use Copy.'); }
+  };
+  $('#xDl').onclick = () => {
+    try {
+      const u = URL.createObjectURL(new Blob([text], { type: mime }));
+      const a = document.createElement('a'); a.href = u; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 5000);
+    } catch (e) { toast('Download blocked here. Use Copy.'); }
+  };
+  $('#xCopy').onclick = () => {
+    const fallback = () => { const ta = $('#xText'); ta.focus(); ta.select(); toast('Text selected. Use your phone’s Copy.'); };
+    try { navigator.clipboard.writeText(text).then(() => toast('Copied'), fallback); } catch (e) { fallback(); }
+  };
+}
+
+function matchSheet(existing) {
+  const m = existing;
+  const statIds = m ? m.statIds : S.stats.filter(s => s.active && s.core).map(s => s.id);
+  const playerIds = m ? m.playerIds : S.players.filter(p => p.active).map(p => p.id);
+  const statsShown = S.stats.filter(s => s.active || statIds.includes(s.id));
+  const playersShown = S.players.filter(p => p.active || playerIds.includes(p.id)).sort(alpha);
+  openSheet(`<h3>${m ? 'Match details' : 'New match'}</h3>
+    <div class="field"><label for="mOpp">Opposition</label><input type="text" id="mOpp" value="${esc(m ? m.opp : '')}" placeholder="e.g. Okehampton U14" autocomplete="off"></div>
+    <div class="field"><label for="mDate">Date</label><input type="date" id="mDate" value="${esc(m ? m.date : today())}"></div>
+    <div class="field"><span class="lbl">Stats for this match</span><div class="checks" id="mStats">${statsShown.map(s =>
+      `<label class="check"><input type="checkbox" value="${s.id}" ${statIds.includes(s.id) ? 'checked' : ''}><span>${esc(s.name)}${s.core ? '' : ' <span class="muted small">extra</span>'}</span></label>`).join('')}</div></div>
+    <div class="field"><span class="lbl">Players and shirt numbers · <button type="button" class="linkbtn small" id="mAll">tick all</button> · <button type="button" class="linkbtn small" id="mNone">clear</button></span>
+      <div class="card" id="mPlayers">${playersShown.length ? playersShown.map(p =>
+      `<label class="prow" data-p="${p.id}"><input type="checkbox" ${playerIds.includes(p.id) ? 'checked' : ''} aria-label="Playing"><span class="pn"><b>${esc(p.init)}</b> ${esc(p.name)}</span>
+        <input type="text" class="shirt" inputmode="numeric" value="${esc(m ? shirtIn(m, p.id) : p.shirt)}" placeholder="–" aria-label="Shirt number for ${esc(p.name)}"></label>`).join('')
+      : '<p class="muted small" style="padding:10px;margin:0">Add your squad in Setup first.</p>'}</div></div>
+    ${m ? `<div class="field"><label for="mClock">Set the ${m.half === 1 ? '1st' : '2nd'}-half clock (minutes:seconds), for example to match a video</label>
+      <div class="inline"><input type="text" id="mClock" inputmode="numeric" value="${mmss(clockSec(m))}"><button class="btn" id="mClockSet" type="button">Set</button><button class="btn" id="mReset" type="button">Reset</button></div></div>` : ''}
+    <div class="actions"><button class="btn" id="mCancel">Cancel</button><button class="btn primary" id="mSave">${m ? 'Save' : 'Start match'}</button></div>`);
+  const setAll = v => $$('#mPlayers input[type=checkbox]').forEach(i => i.checked = v);
+  $('#mAll').onclick = () => setAll(true); $('#mNone').onclick = () => setAll(false);
+  $('#mCancel').onclick = closeSheet;
+  if (m) {
+    const setClock = sec => { const c = m.clocks[m.half]; c.el = sec * 1000; if (c.at) c.at = Date.now(); save(); renderClock(); $('#mClock').value = mmss(sec); toast('Clock set to ' + mmss(sec)); };
+    $('#mClockSet').onclick = () => { const s = parseClock($('#mClock').value); if (s === null) { toast('Type the time like 12:30'); return; } setClock(s); };
+    $('#mReset').onclick = () => setClock(0);
+  }
+  $('#mSave').onclick = () => {
+    const statIds = $$('#mStats input:checked').map(i => i.value);
+    const playerIds = [], shirts = {};
+    $$('#mPlayers .prow').forEach(r => { const id = r.dataset.p; shirts[id] = r.querySelector('.shirt').value.trim(); if (r.querySelector('input[type=checkbox]').checked) playerIds.push(id); });
+    const data = { opp: $('#mOpp').value.trim(), date: $('#mDate').value || today(), statIds, playerIds };
+    if (m) { Object.assign(m, data); m.shirts = Object.assign(m.shirts || {}, shirts); m.bench = m.bench.filter(id => playerIds.includes(id)); }
+    else { createMatch({ ...data, shirts }); }
+    sel = null; subsMode = false; save(); closeSheet(); go('record');
+  };
+}
+
+function addManySheet() {
+  openSheet(`<h3>Add several players</h3>
+    <div class="field"><label for="manyText">One player per line. Add his usual shirt number after a comma if you know it, and a nickname after a second comma.</label>
+    <textarea id="manyText" rows="10" placeholder="James Smith, 7&#10;Oliver Brown, 12, Ollie&#10;Harry Jones"></textarea></div>
+    <div class="actions"><button class="btn" id="manyCancel">Cancel</button><button class="btn primary" id="manyAdd">Add players</button></div>`);
+  $('#manyCancel').onclick = closeSheet;
+  $('#manyAdd').onclick = () => {
+    const lines = $('#manyText').value.split('\n').map(l => l.trim()).filter(Boolean);
+    const m = cur(); let n = 0;
+    lines.forEach(l => {
+      const [nm, sh, nick] = l.split(',').map(x => (x || '').trim());
+      if (!nm) return;
+      const p = { id: uid(), name: nm, init: nick || firstName(nm), initAuto: !nick, shirt: sh || '', active: true };
+      S.players.push(p); n++;
+      if (m && !m.events.length) { m.playerIds.push(p.id); m.shirts[p.id] = p.shirt; }
+    });
+    refreshShortNames(); save(); closeSheet(); renderSettings(); toast(n + ' player' + (n === 1 ? '' : 's') + ' added');
+  };
+  setTimeout(() => $('#manyText') && $('#manyText').focus(), 50);
+}
+
+/* ---------- render: matches ---------- */
+function renderMatches() {
+  const list = [...S.matches].sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  $('#matchList').innerHTML = list.map(m => `<div class="card mrow">
+      <div class="top"><span class="t">${esc(matchName(m))}</span>${m.id === S.currentId ? '<span class="pill">Recording</span>' : ''}</div>
+      <div class="muted small">${esc(fmtDate(m.date))} · ${m.events.length} entries · ${m.playerIds.length} players · ${m.statIds.length} stats</div>
+      <div class="btnrow">${m.id === S.currentId ? '' : `<button class="mini" data-open="${m.id}">Open</button>`}
+        <button class="mini" data-edit="${m.id}">Details</button><button class="mini" data-exp="${m.id}">Export</button>
+        <button class="mini" data-delm="${m.id}" style="color:var(--ineff)">Delete</button></div></div>`).join('');
+}
+
+/* ---------- render: settings ---------- */
+function renderSettings() {
+  const list = [...S.players].sort((a, b) => (b.active - a.active) || alpha(a, b));
+  const counts = {}; S.players.filter(p => p.active).forEach(p => counts[p.init] = (counts[p.init] || 0) + 1);
+  const active = S.players.filter(p => p.active).length;
+  $('#squadCount').textContent = active ? active + ' players' : '';
+  $('#squadList').innerHTML = list.length ? `<div class="srow head"><span>#</span><span>Name</span><span class="c">Short</span><span class="c">Shirt</span><span></span></div>` +
+    list.map((p, i) => `<div class="srow ${p.active ? '' : 'off'}" data-p="${p.id}">
+      <span class="idx">${p.active ? i + 1 : ''}</span>
+      <input type="text" data-k="name" value="${esc(p.name)}" placeholder="Name" aria-label="Player name" autocomplete="off">
+      <input type="text" class="c ${p.active && counts[p.init] > 1 ? 'dup' : ''}" data-k="init" value="${esc(p.init)}" maxlength="12" aria-label="Short name" autocomplete="off">
+      <input type="text" class="c" data-k="shirt" value="${esc(p.shirt)}" inputmode="numeric" placeholder="–" aria-label="Usual shirt number">
+      <button class="icon-btn" data-toggle="p" aria-label="${p.active ? 'Retire' : 'Bring back'} ${esc(p.name)}" title="${p.active ? 'Retire' : 'Bring back'}">${p.active ? '×' : '↺'}</button></div>`).join('')
+    : '<p class="muted small" style="padding:12px;margin:0">No players yet. Use Add several to paste in the whole squad.</p>';
+  $('#statList').innerHTML = S.stats.map((s, i) =>
+    `<div class="srow stat-row ${s.active ? '' : 'off'}" data-s="${s.id}">
+      <input type="text" data-k="name" value="${esc(s.name)}" aria-label="Stat name">
+      <button class="icon-btn" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="icon-btn" data-move="1" ${i === S.stats.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+      <div class="stat-meta">
+        <button class="mini" data-type aria-pressed="${s.type === 'outcome'}">${s.type === 'outcome' ? '✓ / ✗' : 'Count'}</button>
+        <button class="mini" data-core aria-pressed="${s.core}">${s.core ? 'Core' : 'Extra'}</button>
+        <button class="mini" data-toggle="s">${s.active ? 'Retire' : 'Bring back'}</button>
+      </div></div>`).join('');
+  $('#stickyPref').checked = !!S.prefs.sticky;
+}
+
+/* ---------- undo banner ---------- */
+function toast(msg, undo) {
+  $('#toastMsg').textContent = msg; const b = $('#toastAct');
+  b.hidden = !undo; b.onclick = undo ? () => { hideToast(); undo(); } : null;
+  $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, undo ? 6000 : 2200);
+}
+function hideToast() { $('#toast').hidden = true; }
+
+/* ---------- navigation ---------- */
+function go(v) {
+  view = v;
+  $$('.view').forEach(s => s.hidden = s.id !== 'v-' + v);
+  $$('.tabs button').forEach(b => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  renderBar();
+  if (v === 'record') renderRecord(); else if (v === 'summary') renderSummary();
+  else if (v === 'matches') renderMatches(); else renderSettings();
+  window.scrollTo(0, 0); keepAwake();
+}
+
+/* ---------- events ---------- */
+document.querySelector('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.view === 'record' && view === 'record') { sel = null; subsMode = false; }
+  go(b.dataset.view);
+});
+$('#matchTitle').onclick = () => matchSheet(cur());
+$$('[data-half]').forEach(b => b.onclick = () => { cur().half = +b.dataset.half; save(); renderBar(); if (view === 'record') renderRecord(); });
+$('#clockBtn').onclick = () => {
+  const m = cur(), c = m.clocks[m.half];
+  if (c.at) { c.el += Date.now() - c.at; c.at = null; } else c.at = Date.now();
+  save(); renderClock();
+};
+setInterval(() => { const m = cur(); if (m && m.clocks[m.half].at) renderClock(); }, 1000);
+
+function onTile(e) {
+  const b = e.target.closest('[data-pid]'); if (!b) return;
+  sel = b.dataset.pid; renderRecord(); window.scrollTo(0, 0);
+}
+$('#playerGrid').addEventListener('click', onTile);
+$('#backBtn').onclick = () => { sel = null; renderRecord(); };
+$('#statGrid').addEventListener('click', e => { const b = e.target.closest('[data-sid]'); if (b) logStat(b.dataset.sid, b.dataset.o); });
+$('#recent').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) removeEvent(b.dataset.del); });
+$('#undoBtn').onclick = () => { const m = cur(); const last = m.events[m.events.length - 1]; if (last) removeEvent(last.id); };
+
+$$('[data-f]').forEach(b => b.onclick = () => { sumFilter = +b.dataset.f; renderSummary(); });
+const fname = (m, kind) => `${m.date}-${slug(m.opp)}-${kind}.csv`;
+$('#expSummary').onclick = () => { const m = cur(); exportSheet('Summary' + (sumFilter ? ' (' + (sumFilter === 1 ? '1st' : '2nd') + ' half)' : ''), fname(m, 'summary'), 'text/csv', summaryCSV(m, sumFilter)); };
+$('#expEvents').onclick = () => { const m = cur(); exportSheet('Every tap', fname(m, 'events'), 'text/csv', eventsCSV(m)); };
+
+$('#newMatch').onclick = () => matchSheet(null);
+$('#matchList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.open || b.dataset.edit || b.dataset.exp || b.dataset.delm;
+  const m = S.matches.find(x => x.id === id); if (!m) return;
+  if (b.dataset.open) { S.currentId = id; sel = null; subsMode = false; save(); go('record'); }
+  else if (b.dataset.edit) matchSheet(m);
+  else if (b.dataset.exp) exportSheet('Every tap', fname(m, 'events'), 'text/csv', eventsCSV(m));
+  else if (b.dataset.delm) confirmSheet('Delete ' + matchName(m) + '?', 'Delete match', () => {
+    S.matches = S.matches.filter(x => x.id !== id);
+    if (S.currentId === id) { S.currentId = null; ensureMatch(); }
+    save(); renderMatches(); renderBar();
+  });
+});
+
+$('#addMany').onclick = addManySheet;
+$('#addPlayer').onclick = () => {
+  const p = { id: uid(), name: '', init: '', initAuto: true, shirt: '', active: true };
+  S.players.push(p); const m = cur(); if (m && !m.events.length) { m.playerIds.push(p.id); m.shirts[p.id] = ''; }
+  save(); renderSettings();
+  const inp = document.querySelector(`[data-p="${p.id}"] [data-k="name"]`); inp && inp.focus();
+};
+$('#squadList').addEventListener('change', e => {
+  const row = e.target.closest('[data-p]'); const p = row && playerById(row.dataset.p); if (!p) return;
+  const k = e.target.dataset.k, v = e.target.value.trim();
+  if (k === 'name') { p.name = v; if (!p.init) p.initAuto = true; }
+  else if (k === 'init') { p.init = v; p.initAuto = !v; }
+  else if (k === 'shirt') {
+    const old = p.shirt; p.shirt = v;
+    const m = cur(); if (m && !m.events.length && (m.shirts[p.id] === undefined || m.shirts[p.id] === old)) m.shirts[p.id] = v;
+  }
+  refreshShortNames(); save(); renderSettings();
+});
+$('#squadList').addEventListener('click', e => {
+  const b = e.target.closest('[data-toggle]'); if (!b) return;
+  const p = playerById(b.closest('[data-p]').dataset.p); p.active = !p.active;
+  const m = cur();
+  if (m) {
+    if (p.active && !m.playerIds.includes(p.id)) { m.playerIds.push(p.id); if (m.shirts[p.id] === undefined) m.shirts[p.id] = p.shirt; }
+    if (!p.active) { m.playerIds = m.playerIds.filter(x => x !== p.id); m.bench = m.bench.filter(x => x !== p.id); }
+  }
+  if (sel === p.id) sel = null;
+  refreshShortNames(); save(); renderSettings();
+});
+$('#addStat').onclick = () => {
+  const s = { id: uid(), name: 'New stat', type: 'outcome', core: false, active: true };
+  S.stats.push(s); save(); renderSettings();
+  const inp = document.querySelector(`[data-s="${s.id}"] [data-k="name"]`); if (inp) { inp.focus(); inp.select(); }
+  toast('Added as an extra. Tick it in Match details to use it.');
+};
+$('#statList').addEventListener('change', e => {
+  const row = e.target.closest('[data-s]'); const s = row && statById(row.dataset.s); if (!s) return;
+  s.name = e.target.value.trim() || s.name; save();
+});
+$('#statList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.closest('[data-s]').dataset.s; const s = statById(id); const i = S.stats.indexOf(s);
+  if (b.dataset.move) { const j = i + +b.dataset.move; if (j < 0 || j >= S.stats.length) return; [S.stats[i], S.stats[j]] = [S.stats[j], S.stats[i]]; }
+  else if (b.hasAttribute('data-type')) s.type = s.type === 'outcome' ? 'count' : 'outcome';
+  else if (b.hasAttribute('data-core')) s.core = !s.core;
+  else if (b.dataset.toggle) { s.active = !s.active; const m = cur(); if (m && !s.active) m.statIds = m.statIds.filter(x => x !== id); }
+  save(); renderSettings();
+});
+$('#stickyPref').onchange = e => { S.prefs.sticky = e.target.checked; save(); };
+
+$('#backupBtn').onclick = () => exportSheet('Full backup', `touchline-stats-backup-${today()}.json`, 'application/json', JSON.stringify(S, null, 1));
+$('#restoreFile').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let d; try { d = JSON.parse(r.result); } catch (x) { d = null; }
+    if (!valid(d)) { toast('That file isn’t a Touchline Stats backup.'); return; }
+    confirmSheet(`Replace everything with this backup (${d.matches.length} matches, ${d.players.length} players)?`, 'Restore', () => {
+      S = migrate(d); sel = null; subsMode = false; ensureMatch(); save(); go('settings'); toast('Backup restored');
+    });
+  };
+  r.readAsText(f); e.target.value = '';
+};
+$('#wipeBtn').onclick = () => confirmSheet('Clear every match, player and stat?', 'Clear all', () => {
+  S = defaults(); sel = null; subsMode = false; ensureMatch(); save(); go('settings'); toast('Cleared');
+});
+
+/* ---------- screen awake while recording ---------- */
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (view === 'record' && 'wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (view !== 'record' && wakeLock) { wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderBar(); keepAwake(); } });
+
+/* ---------- offline + storage persistence (only where the host allows) ---------- */
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
+try { if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+
+ensureMatch(); save(); go('record');
+})();
+</script>
