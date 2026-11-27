@@ -66,7 +66,8 @@ main{padding-block:12px calc(84px + env(safe-area-inset-bottom,0px))}
 .label-row:first-child{margin-top:0}
 
 /* Player grid */
-.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px}
+.pgrid{display:grid;grid-template-columns:repeat(var(--pcols,4),minmax(0,1fr));gap:6px}
+.pgrid .pbtn{height:var(--ph,72px)}
 .pbtn{position:relative;height:72px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px 4px;min-width:0}
 .pbtn .ini{display:block;width:100%;font-family:var(--f-display);font-weight:700;font-size:24px;line-height:1.05;text-align:center;overflow-wrap:normal;word-break:keep-all;overflow:hidden;max-height:2.2em}
 .pbtn .fn{font-size:11px;color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2;margin-top:3px}
@@ -82,9 +83,15 @@ main{padding-block:12px calc(84px + env(safe-area-inset-bottom,0px))}
 .back{width:100%;height:52px;border:2px solid var(--line);background:var(--surface);border-radius:var(--r);font-family:var(--f-display);font-weight:700;font-size:19px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;gap:8px}
 .who{display:flex;align-items:center;gap:12px;margin:14px 0 12px;min-width:0}
 .who{border-left:6px solid var(--accent);padding-left:12px}
+#statScreen.back-bottom{padding-bottom:66px}
+#statScreen.back-bottom .who{margin-top:0}
+#statScreen.back-bottom .back{position:fixed;z-index:22;width:auto;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));bottom:calc(66px + env(safe-area-inset-bottom,0px));box-shadow:0 4px 14px rgba(0,0,0,.18)}
+body.back-low .toast{bottom:calc(126px + env(safe-area-inset-bottom,0px))}
 .who .wn{font-family:var(--f-display);font-weight:700;font-size:36px;line-height:1.05;text-wrap:balance;min-width:0;overflow-wrap:anywhere}
 .who .wm{font-size:13px;color:var(--muted)}
-.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;gap:8px}
+.sgrid.from-right{direction:rtl}
+.sgrid.from-right > *{direction:ltr}
 .stat{border:1px solid var(--line);background:var(--surface);border-radius:var(--r);overflow:hidden;display:flex;flex-direction:column}
 .stat .sname{display:flex;justify-content:space-between;align-items:baseline;gap:6px;padding:7px 10px 5px;font-family:var(--f-display);font-weight:600;font-size:18px;min-width:0}
 .stat .sname span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -242,11 +249,19 @@ td.zero{color:var(--line)}
     <div class="section">
       <div class="label-row"><h2>Stats</h2><button id="addStat" class="btn">Add stat</button></div>
       <p class="small muted" style="margin:0 0 8px"><b>Core</b> stats are ticked on every new match. <b>Extra</b> stats are ones you switch on for a particular week. <b>✓ / ✗</b> stats record effective or not; <b>Count</b> stats just add one.</p>
+      <p class="small" style="margin:0 0 8px"><b>Order matters:</b> the stat screen fills the <span id="fillSideText">left</span> column first, top to bottom, in this order. Use ↑ ↓ to put the ones you tap most at the top.</p>
       <div id="statList" class="card"></div>
     </div>
     <div class="section">
       <h2>Recording</h2>
-      <label class="check" style="margin-top:8px"><input type="checkbox" id="stickyPref"><span>Stay on the same player after each entry</span></label>
+      <div class="field" style="margin-top:8px"><span class="lbl">Most-used stats go in the</span>
+        <div class="seg" role="group" aria-label="Column for most-used stats" style="align-self:flex-start"><button id="fillL" data-fill="left">Left column</button><button id="fillR" data-fill="right">Right column</button></div>
+        <span class="small muted">Pick the side your thumb reaches most easily.</span></div>
+      <div class="field"><span class="lbl">Player buttons per row</span>
+        <div class="seg" role="group" aria-label="Player buttons per row" style="align-self:flex-start"><button data-pcols="3">3 · biggest</button><button data-pcols="4">4</button><button data-pcols="5">5 · smallest</button></div></div>
+      <div class="field"><span class="lbl">“Wrong player” button</span>
+        <div class="seg" role="group" aria-label="Wrong player button position" style="align-self:flex-start"><button data-back="top">Top</button><button data-back="bottom">Bottom</button></div></div>
+      <label class="check"><input type="checkbox" id="stickyPref"><span>Stay on the same player after each entry</span></label>
     </div>
     <div class="section">
       <h2>Your data</h2>
@@ -287,7 +302,7 @@ const firstName = name => String(name || '').trim().split(/\s+/)[0] || '';
 function fitNames() {
   $$('#playerGrid .ini').forEach(el => {
     const twoWords = /\s/.test(el.textContent.trim());
-    let size = 30; el.style.fontSize = size + 'px';
+    let size = ({ 3: 40, 4: 30, 5: 24 })[pcols()]; el.style.fontSize = size + 'px';
     const tooBig = () => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || (!twoWords && el.offsetHeight > size * 1.3);
     while (size > 11 && tooBig()) { size--; el.style.fontSize = size + 'px'; }
   });
@@ -309,12 +324,12 @@ function defaults() {
   return {
     v: 3, players: [],
     stats: [
-      st('Tackle','outcome',true), st('Carry','outcome',true), st('Pass','outcome',true),
-      st('Ruck','outcome',true), st('Kick','outcome',true), st('Try','count',true),
+      st('Pass','outcome',true), st('Tackle','outcome',true), st('Ruck','outcome',true),
+      st('Carry','outcome',true), st('Kick','outcome',true), st('Try','count',true),
       st('Turnover won','count',true), st('Penalty conceded','count',true), st('Handling error','count',true),
       st('Line-out throw','outcome',false), st('Kick chase','outcome',false), st('Restart catch','outcome',false)
     ],
-    matches: [], currentId: null, prefs: { sticky: false }
+    matches: [], currentId: null, prefs: { sticky: false, fill: 'left', pcols: 4, back: 'bottom' }
   };
 }
 function valid(d) { return d && Array.isArray(d.players) && Array.isArray(d.stats) && Array.isArray(d.matches); }
@@ -429,10 +444,14 @@ function tile(m, p) {
   const sh = shirtIn(m, p.id);
   return `<button class="pbtn" data-pid="${p.id}"><span class="ini">${esc(p.init)}</span>${sh ? `<span class="fn">#${esc(sh)}</span>` : ''}</button>`;
 }
+const backPos = () => S.prefs.back === 'top' ? 'top' : 'bottom';
+const pcols = () => [3, 4, 5].includes(S.prefs.pcols) ? S.prefs.pcols : 4;
 function renderRecord() {
   const m = cur(); renderBar();
   const onStat = !!sel;
   $('#pickScreen').hidden = onStat; $('#statScreen').hidden = !onStat;
+  $('#statScreen').classList.toggle('back-bottom', backPos() === 'bottom');
+  document.body.classList.toggle('back-low', onStat && view === 'record' && backPos() === 'bottom');
   if (onStat) return renderStatScreen(m);
 
   const inMatch = m.playerIds.map(playerById).filter(Boolean).sort(alpha);
@@ -453,6 +472,7 @@ function renderRecord() {
       <span class="when">${e.half === 1 ? '1st' : '2nd'} ${mmss(e.clock)}</span><button class="x" data-del="${e.id}" aria-label="Remove entry">×</button></li>`
   ).join('') : '<li class="empty">Tap a player, then ✓ or ✗ on a stat.</li>';
   $('#undoBtn').hidden = !m.events.length;
+  const g = $('#playerGrid'); g.style.setProperty('--pcols', pcols()); g.style.setProperty('--ph', ({ 3: 92, 4: 72, 5: 62 })[pcols()] + 'px');
   fitNames();
 }
 function renderStatScreen(m) {
@@ -462,7 +482,10 @@ function renderStatScreen(m) {
   $('#who').innerHTML = `<div style="min-width:0"><div class="wn">${esc(p ? p.init : 'Team')}</div>
     <div class="wm">${esc(extra.concat((m.half === 1 ? '1st' : '2nd') + ' half').join(' · '))}</div></div>`;
   const evs = m.events.filter(e => e.pid === sel);
-  $('#statGrid').innerHTML = matchStats(m).map(s => {
+  const ms = matchStats(m), cols = matchMedia('(min-width:560px)').matches ? 3 : 2, g = $('#statGrid');
+  g.style.gridTemplateRows = 'repeat(' + Math.max(1, Math.ceil(ms.length / cols)) + ', auto)';
+  g.classList.toggle('from-right', S.prefs.fill === 'right');
+  g.innerHTML = ms.map(s => {
     const mine = evs.filter(e => e.sid === s.id);
     if (s.type === 'count') return `<div class="stat"><div class="sname"><span>${esc(s.name)}</span><span class="cnt">${mine.length}</span></div>
         <button class="plus" data-sid="${s.id}" data-o="">+1</button></div>`;
@@ -669,6 +692,11 @@ function renderSettings() {
         <button class="mini" data-toggle="s">${s.active ? 'Retire' : 'Bring back'}</button>
       </div></div>`).join('');
   $('#stickyPref').checked = !!S.prefs.sticky;
+  const right = S.prefs.fill === 'right';
+  $('#fillL').setAttribute('aria-pressed', !right); $('#fillR').setAttribute('aria-pressed', right);
+  $('#fillSideText').textContent = right ? 'right' : 'left';
+  $$('[data-pcols]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.pcols === pcols()));
+  $$('[data-back]').forEach(b => b.setAttribute('aria-pressed', b.dataset.back === backPos()));
 }
 
 /* ---------- undo banner ---------- */
@@ -683,6 +711,7 @@ function hideToast() { $('#toast').hidden = true; }
 function go(v) {
   view = v;
   $$('.view').forEach(s => s.hidden = s.id !== 'v-' + v);
+  if (v !== 'record') document.body.classList.remove('back-low');
   $$('.tabs button').forEach(b => { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   renderBar();
   if (v === 'record') renderRecord(); else if (v === 'summary') renderSummary();
@@ -784,6 +813,9 @@ $('#statList').addEventListener('click', e => {
   save(); renderSettings();
 });
 $('#stickyPref').onchange = e => { S.prefs.sticky = e.target.checked; save(); };
+$$('[data-back]').forEach(b => b.onclick = () => { S.prefs.back = b.dataset.back; save(); renderSettings(); });
+$$('[data-pcols]').forEach(b => b.onclick = () => { S.prefs.pcols = +b.dataset.pcols; save(); renderSettings(); });
+$$('[data-fill]').forEach(b => b.onclick = () => { S.prefs.fill = b.dataset.fill; save(); renderSettings(); });
 
 $('#backupBtn').onclick = () => exportSheet('Full backup', `touchline-stats-backup-${today()}.json`, 'application/json', JSON.stringify(S, null, 1));
 $('#restoreFile').onchange = e => {
